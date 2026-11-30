@@ -1,0 +1,8 @@
+- Protection is now a control panel: every kind of blocking has its switch on one screen, and apps are one list with per-app rules.
+- New Material You theme (Android 12+).
+- NoXXX's own row in system lists is covered while settings are locked, and the guard can switch itself back on.
+- Explicit images are blocked faster.
+- Private tabs are only checked in browsers, so other apps stop being closed as private tabs.
+- Strict image detection looks closer at small thumbnails.
+- Firefox's DNS over HTTPS settings page is closed while settings are locked.
+- Mi Browser, the stock Xiaomi browser and Mint are supported.
