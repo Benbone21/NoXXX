@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -52,7 +51,7 @@ fun LazyListScope.imagesScreen(actions: PolicyActions) {
                     Sensitivity.RELAXED -> "Only clearly exposed genitals or anus. Fewest false alarms."
                     Sensitivity.BALANCED -> "Exposed genitals, anus, breasts or buttocks. Recommended."
                     Sensitivity.STRICT -> "Catches less certain nudity too, and genitals or buttocks in underwear or swimwear. " +
-                        "Expect occasional false alarms."
+                        "Also looks closer at each part of the screen to catch small thumbnails, which uses more battery. Expect occasional false alarms."
                 }
             )
             ToggleRow(
@@ -64,20 +63,5 @@ fun LazyListScope.imagesScreen(actions: PolicyActions) {
         }
     }
 
-    item {
-        val p = guardState().policy
-        SectionCard(
-            "Apps without image detection",
-            "Checked apps are never scanned or blocked for images. Use it for apps that set off false alarms, like " +
-                "chat or work tools, or to save battery in games and maps. Adding an app needs an unlock.",
-            icon = Icons.Filled.SportsEsports,
-        ) {
-            AppPicker(p.imageScanExemptApps, checkingLoosens = true) { pkg, on ->
-                actions.change {
-                    if (on) it.copy(imageScanExemptApps = it.imageScanExemptApps + pkg)
-                    else it.copy(imageScanExemptApps = it.imageScanExemptApps - pkg)
-                }
-            }
-        }
-    }
+    item { Hint("To stop image detection in one app, open Protection → Apps and tap the app.") }
 }

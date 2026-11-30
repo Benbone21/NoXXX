@@ -99,7 +99,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) { content() }
 }
@@ -434,53 +434,5 @@ fun ProtectedSeal(refresh: Int) {
         // Optional protections that are off get their turn-on button right here.
         if (!status.admin) AdminSetup(status)
         if (!status.battery) BatterySetup(status, state.committed)
-    }
-}
-
-/** Websites, Apps, Images and Lock as rows that open each section. */
-@Composable
-fun SectionRows(onSection: (ProtectionSection) -> Unit) {
-    val state = guardState()
-    val p = state.policy
-    val summaries = mapOf(
-        ProtectionSection.WEB to "%,d sites".format(NoXXXApp.instance.blocklist.domainCount),
-        ProtectionSection.APPS to "${p.blockedApps.size} blocked" + if (p.ignoredApps.isEmpty()) "" else ", ${p.ignoredApps.size} ignored",
-        ProtectionSection.IMAGES to if (!p.imageScan) "Off" else {
-            val level = p.sensitivity.name.lowercase().replaceFirstChar { it.uppercase() }
-            val skipped = p.imageScanExemptApps.size
-            if (skipped == 0) level else "$level, $skipped ${if (skipped == 1) "app" else "apps"} skipped"
-        },
-        ProtectionSection.LOCK to when {
-            state.lockdownRemainingMs > 0 -> "Lockdown, ${formatDuration(state.lockdownRemainingMs)} left"
-            state.committed -> "${formatMinutes(p.coolOffMinutes)} cool-off"
-            else -> "Setup mode"
-        },
-    )
-    Panel {
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            summaries.entries.forEachIndexed { i, (s, summary) ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onSection(s) }.padding(vertical = 15.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (s == ProtectionSection.LOCK) "Lock and lockdown" else s.label, style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f))
-                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (i < summaries.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
-    }
-}
-
-/** Back to the Protection overview from a section. */
-@Composable
-fun BackRow(onBack: () -> Unit) {
-    TextButton(onClick = onBack) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Protection")
     }
 }

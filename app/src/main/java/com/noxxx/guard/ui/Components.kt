@@ -62,7 +62,7 @@ fun SectionCard(
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -79,18 +79,26 @@ fun SectionCard(
 }
 
 /**
- * Whole row toggles the switch, as Material 3 list controls do. "On" is always the stricter
- * setting, so while settings are locked a switch can be turned on but not off.
+ * Whole row toggles the switch, as Material 3 list controls do. "On" is normally the stricter
+ * setting, so while settings are locked a switch can be turned on but not off. For exceptions it's
+ * the other way round ([onIsStricter] false): they can be turned off but not on.
  */
 @Composable
-fun ToggleRow(label: String, description: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    val lockedOn = checked && !LocalSettingsEditable.current
+fun ToggleRow(
+    label: String,
+    description: String?,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onIsStricter: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    val lockedOn = checked == onIsStricter && !LocalSettingsEditable.current
     val canChange = enabled && !lockedOn
     Row(
         Modifier
             .fillMaxWidth()
             .toggleable(value = checked, enabled = canChange, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

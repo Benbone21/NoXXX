@@ -27,11 +27,14 @@ data class ScanResult(
     val secureCheck: String? = null,
     val topPixels: IntArray? = null,
     val side: Int = 0,
+    /** The detection came from a closer look at one part of the screen (Strict only), not the whole screen. */
+    val tiled: Boolean = false,
 )
 
 /**
  * Takes a screenshot through the accessibility service (Android 11+), shrinks the whole screen into the
- * detector's square input (letterboxed, so nothing is distorted or cut in half) and runs it once.
+ * detector's square input (letterboxed, so nothing is distorted or cut in half) and runs it once. On
+ * Strict, a clean screen is then checked again in screen-wide tiles to catch small thumbnails.
  * Everything stays on-device.
  */
 @RequiresApi(Build.VERSION_CODES.R)
@@ -122,8 +125,8 @@ class ScreenScanner(private val service: AccessibilityService) {
         }
         val side = model.side
         try {
-            // One pass over the whole screen: a detector finds small parts anywhere in its input, so
-            // tiles would only cost more inferences and split bodies across tile edges.
+            // One pass over the whole screen first: a detector finds parts anywhere in its input, and
+            // bodies aren't split across tile edges. Strict adds a closer look at tiles after it.
             val (w, h) = Letterbox.fit(software.width, software.height, side)
             val small = shrink(software, w, h)
             try {
@@ -133,16 +136,45 @@ class ScreenScanner(private val service: AccessibilityService) {
                 // Top-left on black, like NudeNet's own preprocessing; the rest of the square stays 0 (black).
                 val pixels = IntArray(side * side)
                 small.getPixels(pixels, 0, side, 0, 0, w, h)
-                val s = model.detect(pixels)
+                val whole = model.detect(pixels)
+                // Strict only: if the whole screen looks clean, look again at closer range.
+                val closer = if (sensitivity == Sensitivity.STRICT && !whole.isFlagged(sensitivity)) {
+                    closerLook(software, model, sensitivity)
+                } else null
+                val s = closer?.first ?: whole
+                val seen = closer?.second ?: pixels
                 // Only dev builds hand the pixels on; release builds compile this away.
                 val keep = BuildConfig.DEBUG && DetectionArchive.worthKeeping(s, sensitivity)
-                return ScanResult(s.isFlagged(sensitivity), false, s, topPixels = if (keep) pixels else null, side = side)
+                return ScanResult(s.isFlagged(sensitivity), false, s, topPixels = if (keep) seen else null, side = side,
+                    tiled = closer != null)
             } finally {
                 if (small !== software) small.recycle()
             }
         } finally {
             software.recycle()
         }
+    }
+
+    /**
+     * Runs the detector on each square tile of the screen (see [Tiles]) and returns the first tile that
+     * flags, with the pixels the model saw. Null if none does, so the whole-screen result stands.
+     */
+    private fun closerLook(screen: Bitmap, model: NudeDetector, sensitivity: Sensitivity): Pair<Scores, IntArray>? {
+        val side = model.side
+        for (t in Tiles.squares(screen.width, screen.height)) {
+            val crop = Bitmap.createBitmap(screen, t.x, t.y, t.size, t.size)
+            val small = shrink(crop, side, side)
+            try {
+                val pixels = IntArray(side * side)
+                small.getPixels(pixels, 0, side, 0, 0, side, side)
+                val s = model.detect(pixels)
+                if (s.isFlagged(sensitivity)) return s to pixels
+            } finally {
+                if (small !== crop) small.recycle()
+                if (crop !== screen) crop.recycle()
+            }
+        }
+        return null
     }
 
     /**

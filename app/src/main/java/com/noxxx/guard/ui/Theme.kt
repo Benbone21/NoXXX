@@ -1,16 +1,20 @@
 package com.noxxx.guard.ui
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -24,7 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /*
  * NoXXX's own look, not stock Material colors: Temple. Light is warm white, stone and gold; dark is
- * warm charcoal and gold. It follows the phone unless set to Light or Dark.
+ * warm charcoal and gold. It follows the phone unless set to Light or Dark. Material You swaps all of
+ * it for stock Material 3 in the phone's wallpaper colours.
  * Headings use Cormorant Garamond (SIL Open Font License, bundled in res/font).
  */
 
@@ -70,7 +75,7 @@ private val TempleDark = darkColorScheme(
     surface = Color(0xFF141311), onSurface = Color(0xFFEDE8DD),
     surfaceVariant = Color(0xFF25221E), onSurfaceVariant = Color(0xFFA69F90),
     outline = Color(0xFF6E685C), outlineVariant = Color(0xFF2E2B26),
-    surfaceContainerLowest = Color(0xFF100F0D), surfaceContainerLow = Color(0xFF1A1917),
+    surfaceContainerLowest = Color(0xFF100F0D), surfaceContainerLow = Color(0xFF1F1D1A),
     surfaceContainer = Color(0xFF1C1B18), surfaceContainerHigh = Color(0xFF25221E), surfaceContainerHighest = Color(0xFF1F1D1A),
 )
 
@@ -97,6 +102,13 @@ enum class ThemeMode(val label: String, val description: String) {
     SYSTEM("Match phone", "Light or dark, following your phone's setting"),
     LIGHT("Light", "Warm white, stone and gold"),
     DARK("Dark", "Warm charcoal and gold"),
+    MATERIAL("Material You", "Plain Material 3, coloured from your wallpaper"),
+    ;
+
+    companion object {
+        /** Wallpaper colours need Android 12; older phones only get the Temple themes. */
+        val available get() = entries.filter { it != MATERIAL || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
+    }
 }
 
 /** The chosen theme, remembered on this phone. Not part of the locked settings. */
@@ -107,7 +119,7 @@ object Appearance {
 
     fun load(context: Context) {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("mode", null)
-        _mode.value = ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.SYSTEM
+        _mode.value = ThemeMode.available.firstOrNull { it.name == saved } ?: ThemeMode.SYSTEM
     }
 
     fun set(context: Context, mode: ThemeMode) {
@@ -119,8 +131,15 @@ object Appearance {
 @Composable
 fun NoXXXTheme(content: @Composable () -> Unit) {
     val system = isSystemInDarkTheme()
-    val dark = when (Appearance.mode.collectAsState().value) {
-        ThemeMode.SYSTEM -> system
+    val mode = Appearance.mode.collectAsState().value
+    if (mode == ThemeMode.MATERIAL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Stock Material 3: the phone's own colours, type and shapes, with nothing of Temple on top.
+        val ctx = LocalContext.current
+        MaterialTheme(colorScheme = if (system) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx), content = content)
+        return
+    }
+    val dark = when (mode) {
+        ThemeMode.SYSTEM, ThemeMode.MATERIAL -> system
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }

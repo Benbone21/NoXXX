@@ -78,10 +78,10 @@ fun LazyListScope.progressScreen() {
 }
 
 enum class ProtectionSection(val label: String) {
-    OVERVIEW("Overview"), WEB("Websites"), APPS("Apps"), IMAGES("Images"), LOCK("Lock")
+    OVERVIEW("Protection"), WEB("Websites"), WORDS("Searches"), IMAGES("Images"), BROWSERS("Browsers"), APPS("Apps"), LOCK("Locks")
 }
 
-/** Protection: a status list on the overview; each section opens from a row and has a way back. */
+/** Protection: status and the control panel on the overview; each section opens from a row. */
 fun LazyListScope.protectionScreen(
     actions: PolicyActions,
     refresh: Int,
@@ -89,16 +89,19 @@ fun LazyListScope.protectionScreen(
     section: ProtectionSection,
     onSection: (ProtectionSection) -> Unit,
 ) {
-    if (section != ProtectionSection.OVERVIEW) item { BackRow { onSection(ProtectionSection.OVERVIEW) } }
     when (section) {
         ProtectionSection.OVERVIEW -> {
             item { OverviewStatus(refresh, openGuide) }
             item { TamperAlertCard() }
             item { LockStatusCard(actions) }
-            item { SectionRows(onSection) }
+            item { ControlPanel(actions, refresh, onSection) }
+            // In setup mode the permissions list is long and the guide covers it, so the controls come first.
+            item { if (!guardState().committed) SetupSummary(refresh, openGuide) }
             item { RecentBlocks() }
         }
         ProtectionSection.WEB -> webScreen(actions, refresh)
+        ProtectionSection.WORDS -> wordsScreen(actions)
+        ProtectionSection.BROWSERS -> browsersScreen(actions)
         ProtectionSection.APPS -> appsScreen(actions)
         ProtectionSection.IMAGES -> imagesScreen(actions)
         ProtectionSection.LOCK -> lockScreen(actions)
@@ -116,7 +119,7 @@ private fun OverviewStatus(refresh: Int, openGuide: () -> Unit) {
         ProtectedSeal(refresh)
     } else {
         HeroCard(refresh, openGuide)
-        SetupSummary(refresh, openGuide)
+        if (state.committed) SetupSummary(refresh, openGuide)
     }
 }
 
@@ -278,17 +281,13 @@ private fun SetupSummary(refresh: Int, openGuide: () -> Unit) {
     val status = rememberSetupStatus(refresh)
     val state = guardState()
     val p = state.policy
-    SectionCard("Setup", icon = Icons.Outlined.Checklist) {
+    SectionCard("Phone permissions", "What NoXXX needs from Android to keep running.", icon = Icons.Outlined.Checklist) {
         // Each of these shows a fix button only while it's off, since the guide is gone once protection starts.
         AccessibilitySetup(status)
         if (p.requirePrivateDns) {
             StatusLine(status.dns.filtering || !status.dns.online,
                 if (status.dns.filtering) "Private DNS: ${status.dns.host}" else "Private DNS family filter")
         }
-        StatusLine(p.urlFilter, "Website list: %,d domains".format(NoXXXApp.instance.blocklist.domainCount))
-        StatusLine(p.builtInKeywords, "Blocked words: %,d built in + %d of yours".format(NoXXXApp.instance.keywords.bundledCount, p.customKeywords.size))
-        StatusLine(p.imageScan && status.imageSupported,
-            "Image detection" + if (!status.imageSupported) " (needs Android 11+)" else "")
         AdminSetup(status)
         BatterySetup(status, state.committed)
         if (!state.committed) FilledTonalButton(onClick = openGuide) { Text("Open setup guide") }

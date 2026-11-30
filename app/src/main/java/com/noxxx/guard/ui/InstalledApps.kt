@@ -74,7 +74,7 @@ fun rememberInstalledApps(): List<AppEntry> {
 }
 
 @Composable
-private fun AppIcon(pkg: String) {
+internal fun AppIcon(pkg: String) {
     val ctx = LocalContext.current
     val icon by produceState<ImageBitmap?>(null, pkg) { value = withContext(Dispatchers.IO) { InstalledApps.icon(ctx, pkg) } }
     Box(Modifier.size(40.dp)) {

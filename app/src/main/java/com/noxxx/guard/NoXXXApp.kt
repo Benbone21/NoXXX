@@ -14,6 +14,7 @@ import com.noxxx.guard.recovery.Scriptures
 import com.noxxx.guard.data.GuardStore
 import com.noxxx.guard.data.NetworkTime
 import com.noxxx.guard.monitor.GuardAccessibilityService
+import com.noxxx.guard.monitor.GuardRepair
 import com.noxxx.guard.monitor.TamperNotifier
 import com.noxxx.guard.web.DomainBlocklist
 import com.noxxx.guard.web.KeywordIndex
@@ -54,6 +55,18 @@ class NoXXXApp : Application() {
             Scriptures.load(this@NoXXXApp)
         }
         startClock()
+        // React the moment the guard is removed from Android's list, not on the next clock tick.
+        GuardRepair.watch(this) { repairGuardIfLocked() }
+    }
+
+    /** While settings are locked, a switched-off guard is switched back on (needs the adb grant). */
+    private fun repairGuardIfLocked() {
+        val state = store.state.value
+        if (state.tamperShieldOff || !state.policy.tamperProtection) return
+        if (GuardAccessibilityService.isEnabled(this)) return
+        if (GuardRepair.reEnable(this)) {
+            diagnostics.write(DiagEntry(System.currentTimeMillis(), "TAMPER", reason = "Guard service was switched off; switched back on"))
+        }
     }
 
     /** Keeps the cool-off timers ticking while the process is alive (the accessibility service keeps it alive). */
@@ -109,6 +122,7 @@ class NoXXXApp : Application() {
                 reason = "The guard service stopped running while protection was on")
             TamperNotifier.showGuardDown(this)
         }
+        if (!running) repairGuardIfLocked()
         if (running && !serviceWasRunning && state.tamperEvents.isNotEmpty()) {
             TamperNotifier.dismiss(this)
         }

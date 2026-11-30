@@ -4,7 +4,9 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
@@ -184,7 +186,9 @@ private fun MainTabs(actions: PolicyActions, snackbar: SnackbarHostState, refres
     var section by rememberSaveable { mutableStateOf(ProtectionSection.OVERVIEW) }
     var pickPalette by remember { mutableStateOf(false) }
     if (pickPalette) PaletteDialog { pickPalette = false }
-    val scrollBehavior = key(tab) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
+    val inSection = tab == Tab.PROTECTION && section != ProtectionSection.OVERVIEW
+    BackHandler(enabled = inSection) { section = ProtectionSection.OVERVIEW }
+    val scrollBehavior = key(tab, section) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
 
     val colors = MaterialTheme.colorScheme
     Scaffold(
@@ -193,7 +197,12 @@ private fun MainTabs(actions: PolicyActions, snackbar: SnackbarHostState, refres
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             LargeTopAppBar(
-                title = { Text(if (tab == Tab.TODAY) greeting() else tab.title) },
+                title = { Text(if (tab == Tab.TODAY) greeting() else if (inSection) section.label else tab.title) },
+                navigationIcon = {
+                    if (inSection) IconButton(onClick = { section = ProtectionSection.OVERVIEW }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Protection")
+                    }
+                },
                 actions = {
                     IconButton(onClick = { pickPalette = true }) {
                         Icon(Icons.Outlined.Palette, contentDescription = "Theme")
@@ -216,7 +225,7 @@ private fun MainTabs(actions: PolicyActions, snackbar: SnackbarHostState, refres
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
-                        onClick = { tab = t },
+                        onClick = { if (tab == t) section = ProtectionSection.OVERVIEW; tab = t },
                         icon = { Icon(if (tab == t) t.selectedIcon else t.icon, contentDescription = null) },
                         label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -300,7 +309,7 @@ private fun PaletteDialog(onDismiss: () -> Unit) {
         title = { Text("Theme") },
         text = {
             Column {
-                ThemeMode.entries.forEach { m ->
+                ThemeMode.available.forEach { m ->
                     Row(
                         Modifier.fillMaxWidth().selectable(selected = m == current, role = Role.RadioButton) {
                             Appearance.set(ctx, m)

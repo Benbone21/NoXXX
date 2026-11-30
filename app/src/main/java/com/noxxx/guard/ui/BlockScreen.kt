@@ -103,7 +103,7 @@ private fun blockCopy(kind: BlockKind, detail: String): Pair<String, String> = w
     BlockKind.DNS_OFF -> "Web filter is off" to
         "Private DNS isn't set to a family filter, so browsers are paused. Open NoXXX to fix it."
     BlockKind.SETTINGS -> "Protected setting" to
-        "This screen could switch off NoXXX. To change it, request the change in NoXXX and wait out the cool-off."
+        "This screen could switch off or get around NoXXX. To change it, request the change in NoXXX and wait out the cool-off."
     BlockKind.GUARD_DISABLED -> "Guard was turned off" to
         "The guard service was disabled. Your streak has been reset and the event was recorded."
 }

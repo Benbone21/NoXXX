@@ -166,7 +166,7 @@ fun PrivateDnsSetup(status: SetupStatus, actions: PolicyActions, showProviders: 
     if (status.dns.filtering) return
 
     Hint("Settings → Network & internet → Private DNS → \"Private DNS provider hostname\", then paste:")
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 p.privateDnsHost,
@@ -201,7 +201,7 @@ fun AutoRepairSetup(status: SetupStatus, actions: PolicyActions) {
     if (status.canEnforceDns) return
     Hint("With a computer and USB debugging, run this once. NoXXX can then switch Private DNS back on by itself.")
     val cmd = "adb shell pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS"
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
         SelectionContainer {
             Text(cmd, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         }

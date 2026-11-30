@@ -19,8 +19,8 @@ fun LazyListScope.webScreen(actions: PolicyActions, refresh: Int) {
     item {
         val p = guardState().policy
         SectionCard(
-            "Address-bar checking",
-            "Supported browsers are checked against %,d bundled domains plus your own list.".format(NoXXXApp.instance.blocklist.domainCount),
+            "Adult websites",
+            "The address bar of your browser is checked against %,d known sites plus your own list.".format(NoXXXApp.instance.blocklist.domainCount),
             icon = Icons.Filled.Language,
         ) {
             ToggleRow("Block listed websites", null, p.urlFilter) { on -> actions.change { it.copy(urlFilter = on) } }
@@ -31,12 +31,12 @@ fun LazyListScope.webScreen(actions: PolicyActions, refresh: Int) {
         val p = guardState().policy
         val status = rememberSetupStatus(refresh)
         SectionCard(
-            "Private DNS filter",
-            "Android's Private DNS sends every app's lookups to a family-filter resolver. No VPN is needed, so your own VPN keeps working.",
+            "Family filter",
+            "Sends every app's internet lookups through a family filter, using Android's Private DNS. No VPN is needed, so your own VPN keeps working.",
             icon = Icons.Filled.Dns,
         ) {
             ToggleRow(
-                "Require Private DNS",
+                "Require the family filter",
                 "Browsers are paused while Private DNS isn't set to one of these filters.",
                 p.requirePrivateDns,
             ) { on -> actions.change { it.copy(requirePrivateDns = on) } }
@@ -60,7 +60,7 @@ fun LazyListScope.webScreen(actions: PolicyActions, refresh: Int) {
 
     item {
         val p = guardState().policy
-        SectionCard("Always allow", "For sites blocked by mistake. Adding one needs an unlock; removing is always allowed.",
+        SectionCard("Sites you allow", "For sites blocked by mistake. Adding one needs an unlock; removing is always allowed.",
             icon = Icons.Filled.CheckCircleOutline) {
             EditableList(
                 items = p.allowedDomains,
@@ -72,6 +72,11 @@ fun LazyListScope.webScreen(actions: PolicyActions, refresh: Int) {
             )
         }
     }
+}
+
+/** Searches and words: the built-in list, other apps' search boxes, and your own words. */
+fun LazyListScope.wordsScreen(actions: PolicyActions) {
+    item { LockStatusCard(actions) }
 
     item {
         val p = guardState().policy

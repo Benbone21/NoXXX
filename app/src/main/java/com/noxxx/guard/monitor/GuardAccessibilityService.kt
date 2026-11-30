@@ -43,6 +43,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var overlay: BlockOverlay
     private lateinit var shield: TamperShield
+    private lateinit var rowLocks: RowLocks
     private lateinit var browsers: BrowserRegistry
     private lateinit var power: PowerManager
     private var scanner: ScreenScanner? = null
@@ -90,6 +91,7 @@ class GuardAccessibilityService : AccessibilityService() {
         TamperNotifier.dismiss(this)
         overlay = BlockOverlay(this)
         shield = TamperShield(this)
+        rowLocks = RowLocks(this)
         browsers = BrowserRegistry(this)
         power = getSystemService(PowerManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) scanner = ScreenScanner(this)
@@ -103,6 +105,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            if (rowLocks.isShowing) refreshRowLocks()
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -119,6 +122,7 @@ class GuardAccessibilityService : AccessibilityService() {
             onForegroundApp(pkg)
         }
         if (pkg in TamperGuard.GUARDED_PACKAGES) runCatching { onGuardedEvent(event, pkg) }
+        if (pkg in TamperGuard.GUARDED_PACKAGES || rowLocks.isShowing) refreshRowLocks()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !isIgnored(pkg)) runCatching { checkSearchField(event, pkg) }
         scheduleWindowCheck()
     }
@@ -130,6 +134,9 @@ class GuardAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         if (::overlay.isInitialized) overlay.dismiss()
         if (::shield.isInitialized) shield.hide()
+        if (::rowLocks.isInitialized) rowLocks.clear()
+        // Switched off while locked: put it straight back if this phone lets NoXXX repair itself.
+        runCatching { if (tamperLocked()) GuardRepair.reEnable(this) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) scanner?.close()
         super.onDestroy()
     }
@@ -192,10 +199,17 @@ class GuardAccessibilityService : AccessibilityService() {
         if (isIgnored(pkg)) return
         val p = policy
 
+        if (pkg in BrowserBypass.FIREFOX_PACKAGES && p.requirePrivateDns && !app.store.state.value.settingsEditable && isDohPage(root)) {
+            return block(BlockKind.SETTINGS, label(pkg), pkg,
+                "Firefox's DNS over HTTPS setting can bypass the family filter", mapOf("rule" to "FIREFOX_DOH"))
+        }
+
         if (p.urlFilter && browsers.isSupported(pkg)) {
             val keywords = app.keywords.matcherFor(p)
+            var barsSeen = 0
             for (id in browsers.addressBarIds(pkg)) {
                 for (node in root.findAccessibilityNodeInfosByViewId(id)) {
+                    barsSeen++
                     val text = node.text?.toString() ?: continue
                     when (val v = UrlChecker.check(text, p, app.blocklist, keywords)) {
                         is Verdict.Domain -> return block(BlockKind.WEBSITE, v.host, pkg,
@@ -210,7 +224,38 @@ class GuardAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+            if (barsSeen == 0) noteMissingAddressBar(pkg, root)
         }
+    }
+
+    private fun isDohPage(root: AccessibilityNodeInfo): Boolean {
+        fun texts(q: String) = root.findAccessibilityNodeInfosByText(q).mapNotNull { it.text?.toString() ?: it.contentDescription?.toString() }
+        return BrowserBypass.isDohPage(texts(BrowserBypass.DOH_TITLE) + BrowserBypass.DOH_OPTIONS.flatMap(::texts))
+    }
+
+    private val missingBarNoted = HashMap<String, Long>()
+
+    /**
+     * A supported browser is in front but none of its known address-bar ids are on screen, so sites
+     * can't be checked. Normal on some screens (settings, tab switcher); logged at most once an hour
+     * per browser, with its version, so a browser update that renames the bar shows up in diagnostics.
+     */
+    private fun noteMissingAddressBar(pkg: String, root: AccessibilityNodeInfo) {
+        val now = SystemClock.uptimeMillis()
+        if (now - (missingBarNoted[pkg] ?: -MISSING_BAR_SPACING_MS) < MISSING_BAR_SPACING_MS) return
+        missingBarNoted[pkg] = now
+        val version = runCatching { packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull().orEmpty()
+        val editableIds = ArrayList<String>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < 400 && editableIds.size < 8) {
+            val n = queue.removeFirst()
+            if (n.isEditable) n.viewIdResourceName?.let(editableIds::add)
+            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
+        }
+        app.diagnostics.write(DiagEntry(System.currentTimeMillis(), "URL_BAR_MISSING", BlockKind.WEBSITE.name, pkg, label(pkg),
+            "No known address bar on screen", mapOf("version" to version, "window" to classByPackage[pkg].orEmpty(),
+                "editableIds" to editableIds.joinToString())))
     }
 
     // --- Search boxes in any app ---
@@ -291,7 +336,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val top = r.top
         val imageData = top?.toLog().orEmpty() + mapOf(
             "sensitivity" to s.name, "rule" to (top?.ruleText(s) ?: ""),
-            "flaggedScansInARow" to "$flaggedFrames", "scansNeeded" to "$needed",
+            "flaggedScansInARow" to "$flaggedFrames", "scansNeeded" to "$needed", "closerLook" to "${r.tiled}",
         )
         when {
             wantImage && flaggedFrames >= needed && top != null -> {
@@ -421,6 +466,41 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
+    // NoXXX's own row in system lists is covered so it can't be tapped (see RowLocks). Refreshed on
+    // the event itself, at most once per main-loop pass, so the cover follows the list as it scrolls.
+    private var rowLockPosted = false
+    private val rowLockRefresh = Runnable {
+        rowLockPosted = false
+        runCatching { updateRowLocks() }.onFailure { rowLocks.clear() }
+    }
+
+    private fun refreshRowLocks() {
+        if (rowLockPosted) return
+        rowLockPosted = true
+        handler.post(rowLockRefresh)
+    }
+
+    private fun updateRowLocks() {
+        // A setup pass means NoXXX itself sent you to a system screen; its rows must stay tappable.
+        if (!tamperLocked() || TamperGuard.activeGrace() != null || shield.isShowing || overlay.isShowing) return rowLocks.clear()
+        val root = frontRoot()
+        if (root == null || root.packageName?.toString() !in TamperGuard.GUARDED_PACKAGES) return rowLocks.clear()
+        val size = resources.displayMetrics
+        val rects = RowLocks.find(root, appLabel, size.widthPixels, screenHeight())
+        rowLocks.show(rects)
+        // The list moves under a fixed cover while it scrolls, so look again shortly after.
+        if (rects.isNotEmpty()) {
+            handler.removeCallbacks(rowLockFollow)
+            handler.postDelayed(rowLockFollow, ROW_LOCK_FOLLOW_MS)
+        }
+    }
+
+    private val rowLockFollow = Runnable { refreshRowLocks() }
+
+    private fun screenHeight(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.height()
+    } else resources.displayMetrics.heightPixels
+
     private fun clickNamesApp(event: AccessibilityEvent): Boolean {
         if (event.text.any { TamperRules.mentions(it, appLabel) } || TamperRules.mentions(event.contentDescription, appLabel)) return true
         val src = event.source ?: return false
@@ -541,6 +621,7 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun raiseShield(awaitNextScreen: Boolean) {
+        rowLocks.clear()
         if (!shield.isShowing) {
             shield.show()
             shieldSince = SystemClock.uptimeMillis()
@@ -598,6 +679,8 @@ class GuardAccessibilityService : AccessibilityService() {
         private const val NEAR_MISS_EXPLICIT = 0.30f
         private const val NEAR_MISS_SPACING_MS = 60_000L
         private const val SHIELD_POLL_MS = 120L
+        private const val ROW_LOCK_FOLLOW_MS = 150L
+        private const val MISSING_BAR_SPACING_MS = 3_600_000L
         /** Roughly one Back animation, so a second Back isn't sent before the first has landed. */
         private const val SHIELD_ACTION_SPACING_MS = 450L
         private const val PREARM_MS = 900L
