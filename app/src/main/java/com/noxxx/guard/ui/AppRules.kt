@@ -52,8 +52,8 @@ enum class AppRule(val label: String, val short: String, val description: String
         "No image, search or private-screen checks inside it. The family filter still applies.", true),
     NO_IMAGES("Skip image detection", "No image detection",
         "Images in this app are never scanned. For false alarms, or to save battery in games and maps.", true),
-    SECURE("Allow its hidden screens", "Hidden screens allowed",
-        "For apps that hide their screen to protect codes or keys and get blocked as a private tab.", true),
+    SECURE("Allow its private tabs", "Private tabs allowed",
+        "Only matters for browsers: stops NoXXX closing this browser when its screen is hidden.", true),
     NEVER_BLOCK("Never block", "Never blocked",
         "Can't be added to blocked apps, so protection can't lock you out of it. For banking, maps and the like.", true),
     ;

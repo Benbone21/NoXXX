@@ -38,7 +38,7 @@ fun LazyListScope.browsersScreen(actions: PolicyActions) {
             ) { on -> actions.change { it.copy(blockUnsupportedBrowsers = on) } }
             ToggleRow(
                 "Close private tabs",
-                "Private and incognito tabs hide their contents from screen checks, so they're closed (Android 11+).",
+                "Private and incognito tabs hide their contents from screen checks, so they're closed (Android 11+). Only browsers are checked for this.",
                 p.blockPrivateBrowsing,
             ) { on -> actions.change { it.copy(blockPrivateBrowsing = on) } }
             InstalledBrowsers(p.blockUnsupportedBrowsers)

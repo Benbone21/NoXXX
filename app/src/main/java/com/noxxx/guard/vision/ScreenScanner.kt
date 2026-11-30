@@ -29,6 +29,8 @@ data class ScanResult(
     val side: Int = 0,
     /** The detection came from a closer look at one part of the screen (Strict only), not the whole screen. */
     val tiled: Boolean = false,
+    /** Android itself said the window is secure (Android 14+), as opposed to a black-screen guess. */
+    val secureExact: Boolean = false,
 )
 
 /**
@@ -100,7 +102,7 @@ class ScreenScanner(private val service: AccessibilityService) {
 
                 override fun onFailure(errorCode: Int) {
                     if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-                        onResult(ScanResult(flagged = false, blank = true, secureCheck = "Android reported a secure window"))
+                        onResult(ScanResult(flagged = false, blank = true, secureCheck = "Android reported a secure window", secureExact = true))
                     }
                     busy.set(false)
                 }

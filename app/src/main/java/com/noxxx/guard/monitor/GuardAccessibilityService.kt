@@ -97,7 +97,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) scanner = ScreenScanner(this)
         refreshPackageSets()
         app.startClock()
-        handler.post(scanLoop)
+        scheduleScan(0)
         handler.post(watchdog)
     }
 
@@ -120,6 +120,9 @@ class GuardAccessibilityService : AccessibilityService() {
                 blankFrames = 0
             }
             onForegroundApp(pkg)
+            scanSoon(SCAN_AFTER_CHANGE_MS)
+        } else if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && pkg == foreground) {
+            scanSoon(SCAN_AFTER_CHANGE_MS)
         }
         if (pkg in TamperGuard.GUARDED_PACKAGES) runCatching { onGuardedEvent(event, pkg) }
         if (pkg in TamperGuard.GUARDED_PACKAGES || rowLocks.isShowing) refreshRowLocks()
@@ -298,9 +301,30 @@ class GuardAccessibilityService : AccessibilityService() {
 
     private val scanLoop = object : Runnable {
         override fun run() {
+            lastScanAt = SystemClock.uptimeMillis()
             runCatching { maybeScan() }
-            handler.postDelayed(this, SCAN_INTERVAL_MS)
+            scheduleScan(SCAN_INTERVAL_MS)
         }
+    }
+
+    private var lastScanAt = 0L
+    private var nextScanAt = 0L
+
+    private fun scheduleScan(delayMs: Long) {
+        handler.removeCallbacks(scanLoop)
+        nextScanAt = SystemClock.uptimeMillis() + delayMs
+        handler.postDelayed(scanLoop, delayMs)
+    }
+
+    /**
+     * Brings the next scan forward: after the screen changes (a new page, the end of a scroll) or to
+     * confirm a first hit, instead of waiting out the regular interval. Never pushes a scan later,
+     * and keeps scans at least [MIN_SCAN_GAP_MS] apart so steady scrolling can't run them back to back.
+     */
+    private fun scanSoon(delayMs: Long) {
+        val now = SystemClock.uptimeMillis()
+        val at = maxOf(now + delayMs, lastScanAt + MIN_SCAN_GAP_MS)
+        if (at < nextScanAt) scheduleScan(at - now)
     }
 
     private fun maybeScan() {
@@ -311,9 +335,9 @@ class GuardAccessibilityService : AccessibilityService() {
         val p = policy
         val wantImage = p.imageScan && pkg !in p.imageScanExemptApps &&
             (p.scanMessagingApps || !CommApps.isCommApp(pkg))
-        // Block FLAG_SECURE (anti-screenshot) in any non-exempt app, not just browsers.
-        // Catches anonymous/private modes in social apps that use FLAG_SECURE to hide content.
-        val wantPrivate = p.blockPrivateBrowsing &&
+        // A hidden (FLAG_SECURE) screen only means a private tab in a browser. Other apps hide their
+        // screens for ordinary reasons (chats, banking, calls), which used to cause random blocks.
+        val wantPrivate = p.blockPrivateBrowsing && browsers.isBrowser(pkg) &&
             !SecureScreenExemptions.isExempt(pkg, isSystemApp(pkg), browsers.isBrowser(pkg), p.secureScreenAllowedApps)
         if (!wantImage && !wantPrivate) return
         val sensitivity = p.sensitivity
@@ -331,8 +355,13 @@ class GuardAccessibilityService : AccessibilityService() {
             blankFrames = 0
             flaggedFrames = if (r.flagged) flaggedFrames + 1 else 0
         }
-        // Consecutive flagged scans (~1.5 s apart) before blocking, so one odd frame while scrolling can't.
+        // Consecutive flagged scans before blocking, so one odd frame while scrolling can't. The
+        // confirming scans follow a first hit straight away instead of a whole interval later.
         val needed = if (s == Sensitivity.RELAXED) 3 else 2
+        // Android 14+ says outright that a window is secure; older phones guess from a black screen.
+        val blanksNeeded = if (r.secureExact) 2 else 3
+        val confirming = (wantImage && r.flagged && flaggedFrames < needed) || (wantPrivate && r.blank && blankFrames < blanksNeeded)
+        if (confirming) scanSoon(SCAN_CONFIRM_MS)
         val top = r.top
         val imageData = top?.toLog().orEmpty() + mapOf(
             "sensitivity" to s.name, "rule" to (top?.ruleText(s) ?: ""),
@@ -346,7 +375,7 @@ class GuardAccessibilityService : AccessibilityService() {
                         s.name.lowercase(), flaggedFrames), imageData)
                 saveDetection("BLOCK", pkg, s, top, r)
             }
-            wantPrivate && blankFrames >= 3 -> block(BlockKind.PRIVATE_BROWSING, label(pkg), pkg,
+            wantPrivate && blankFrames >= blanksNeeded -> block(BlockKind.PRIVATE_BROWSING, label(pkg), pkg,
                 r.secureCheck ?: "Secure screen", mapOf("method" to r.secureCheck.orEmpty(), "blankScansInARow" to "$blankFrames"))
             wantImage && top != null && (r.flagged || top.explicit >= NEAR_MISS_EXPLICIT) -> {
                 logNearMiss(pkg, s, top, imageData)
@@ -673,6 +702,11 @@ class GuardAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val SCAN_INTERVAL_MS = 1_500L
+        /** After a new screen or a scroll, long enough for the page to finish drawing. */
+        private const val SCAN_AFTER_CHANGE_MS = 300L
+        /** Re-check after a first hit. */
+        private const val SCAN_CONFIRM_MS = 200L
+        private const val MIN_SCAN_GAP_MS = 500L
         private const val WINDOW_CHECK_INTERVAL_MS = 400L
         private const val DNS_RECHECK_MS = 3_000L
         /** Scans with an exposed explicit part at least this confident are logged as near misses even when not flagged. */
