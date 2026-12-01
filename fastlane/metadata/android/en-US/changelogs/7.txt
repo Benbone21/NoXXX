@@ -1,0 +1,1 @@
+- Strict now also catches explicit drawings like hentai and manga scans, including black and white. The app is larger because of the extra model.
