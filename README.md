@@ -54,7 +54,7 @@ All of this stays on your phone, and goals and the journal aren't locked by the 
 |---|---|
 | **Websites** | Android's Private DNS is pointed at a family filter (Cloudflare for Families by default), which filters every app. CleanBrowsing Family also forces SafeSearch, but its servers can fail to load normal sites such as Canvas and Okta logins. On top of that, supported browsers' address bars are checked against a bundled list of 76,798 domains, plus your own sites and words. |
 | **Searches** | A built-in list of blocked words and phrases (plus your own) is checked against browser address bars and search boxes in other apps. Matching is whole-word only, so a blocked word inside a longer, normal word never triggers. A blocked search is cleared. |
-| **Images** | On Android 11+, a shrunken copy of the whole screen is checked on-device about every 1.5 s by the NudeNet detector, which finds exposed body parts. Only exposed genitals, anus, female breasts and buttocks count (Strict also counts covered genitals and buttocks); faces, clothed people and men's bare chests never do. If it finds them on two scans in a row (three on Relaxed), the screen is covered and the app is sent back. Nothing is saved or uploaded. |
+| **Images** | On Android 11+, a shrunken copy of the whole screen is checked on-device about every 1.5 s by the NudeNet detector, which finds exposed body parts. Only exposed genitals, anus, female breasts and buttocks count (Strict also counts covered genitals and buttocks); faces, clothed people and men's bare chests never do. On Strict, a second model (MobileNetV2) also checks for explicit drawings such as hentai, which NudeNet misses. If either finds them on two scans in a row (three on Relaxed), the screen is covered and the app is sent back. Nothing is saved or uploaded. |
 | **Apps** | Pick any apps to block. Browsers NoXXX can't monitor, and private/incognito tabs, can also be blocked. |
 | **Two-tier unlock** | Once protection starts, Home, stats and history stay open, and adding protection always works. **Settings unlock** (1 h to 7 d cool-off, 24 h default) opens a 15-minute window to edit NoXXX settings; TamperShield stays active so system settings are still guarded. **Full unlock** (7-day cool-off) opens a 15-minute window where TamperShield is off, allowing device admin deactivation and uninstall. An unlock request expires if not opened within 15 minutes of being ready. |
 | **Lockdown** | Freezes every setting and pauses unlock requests for 1–90 days. It can be extended but not shortened. |
@@ -251,6 +251,7 @@ app/src/main/java/com/noxxx/guard/
 app/src/main/assets/
   blocklist.txt              domain list (refresh with scripts/update-blocklist.sh)
   nudenet_320n_fp16.tflite   image model (NudeNet 320n, see Credits)
+  nsfw_mobilenet_v2.tflite   drawing model, Strict only (see Credits)
 ```
 
 ## Credits
@@ -264,6 +265,8 @@ app/src/main/assets/
   Copyright (c) 2025 Quitter)
 - Heading font: [Cormorant Garamond](https://github.com/CatharsisFonts/Cormorant), SIL Open Font License
   (`licenses/Cormorant-Garamond-OFL.txt`)
+- Drawing model (Strict): [GantMan/nsfw_model](https://github.com/GantMan/nsfw_model) MobileNetV2 224,
+  MIT License (`licenses/nsfw_model-LICENSE.md`)
 - Image model: [NudeNet](https://github.com/notAI-tech/NudeNet) 320n exposed-body-part detector
   (Ultralytics YOLOv8n), GNU AGPL-3.0 (`licenses/NudeNet-LICENSE.txt`). Source:
   `https://github.com/notAI-tech/NudeNet/releases/download/v3.4-weights/320n.onnx`

@@ -31,6 +31,10 @@ data class ScanResult(
     val tiled: Boolean = false,
     /** Android itself said the window is secure (Android 14+), as opposed to a black-screen guess. */
     val secureExact: Boolean = false,
+    /** Highest "drawn explicit" score from [DrawingClassifier] (Strict only; 0 when it didn't run). */
+    val drawn: Float = 0f,
+    /** The block came from the drawing check, not NudeNet. */
+    val drawnFlagged: Boolean = false,
 )
 
 /**
@@ -51,6 +55,7 @@ class ScreenScanner(private val service: AccessibilityService) {
     private val callbacks = Executor { task -> if (!executor.isShutdown) runCatching { executor.execute(task) } }
     private val busy = AtomicBoolean(false)
     private var detector: NudeDetector? = null
+    private var drawings: DrawingClassifier? = null
 
     fun scan(sensitivity: Sensitivity, onResult: (ScanResult) -> Unit) {
         if (!busy.compareAndSet(false, true)) return
@@ -145,16 +150,53 @@ class ScreenScanner(private val service: AccessibilityService) {
                 } else null
                 val s = closer?.first ?: whole
                 val seen = closer?.second ?: pixels
+                // Strict only, and only when NudeNet found nothing: drawings it can't recognise.
+                val drawn = if (sensitivity == Sensitivity.STRICT && !s.isFlagged(sensitivity)) checkDrawings(software) else null
+                val drawnFlagged = drawn?.let(DrawnExplicit::isFlagged) == true
                 // Only dev builds hand the pixels on; release builds compile this away.
                 val keep = BuildConfig.DEBUG && DetectionArchive.worthKeeping(s, sensitivity)
-                return ScanResult(s.isFlagged(sensitivity), false, s, topPixels = if (keep) seen else null, side = side,
-                    tiled = closer != null)
+                return ScanResult(s.isFlagged(sensitivity) || drawnFlagged, false, s, topPixels = if (keep) seen else null,
+                    side = side, tiled = closer != null, drawn = drawn?.let(DrawnExplicit::score) ?: 0f, drawnFlagged = drawnFlagged)
             } finally {
                 if (small !== software) small.recycle()
             }
         } finally {
             software.recycle()
         }
+    }
+
+    /**
+     * Classifies the whole screen and then each tile with [DrawingClassifier]. Returns the first set of
+     * scores that flags, or else the one with the highest "drawn explicit" score, for logs.
+     */
+    private fun checkDrawings(screen: Bitmap): FloatArray? {
+        val model = drawings ?: runCatching { DrawingClassifier(service) }.onFailure { Log.w(TAG, "drawing model failed to load", it) }
+            .getOrNull()?.also { drawings = it; Log.i(TAG, "drawing model loaded (${it.side}x${it.side})") } ?: return null
+        val side = model.side
+        var best: FloatArray? = null
+        fun run(src: Bitmap, w: Int, h: Int): Boolean {
+            val small = shrink(src, w, h)
+            try {
+                val pixels = IntArray(side * side)
+                small.getPixels(pixels, 0, side, 0, 0, w, h)
+                val p = model.classify(pixels)
+                if (best == null || DrawnExplicit.score(p) > DrawnExplicit.score(best!!)) best = p
+                return DrawnExplicit.isFlagged(p)
+            } finally {
+                if (small !== src) small.recycle()
+            }
+        }
+        val (w, h) = Letterbox.fit(screen.width, screen.height, side)
+        if (run(screen, w, h)) return best
+        for (t in Tiles.squares(screen.width, screen.height)) {
+            val crop = Bitmap.createBitmap(screen, t.x, t.y, t.size, t.size)
+            try {
+                if (run(crop, side, side)) return best
+            } finally {
+                if (crop !== screen) crop.recycle()
+            }
+        }
+        return best
     }
 
     /**
@@ -215,7 +257,7 @@ class ScreenScanner(private val service: AccessibilityService) {
     }
 
     fun close() {
-        executor.execute { detector?.close(); detector = null }
+        executor.execute { detector?.close(); detector = null; drawings?.close(); drawings = null }
         executor.shutdown()
     }
 

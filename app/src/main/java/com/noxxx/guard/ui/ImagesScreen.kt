@@ -51,7 +51,7 @@ fun LazyListScope.imagesScreen(actions: PolicyActions) {
                     Sensitivity.RELAXED -> "Only clearly exposed genitals or anus. Fewest false alarms."
                     Sensitivity.BALANCED -> "Exposed genitals, anus, breasts or buttocks. Recommended."
                     Sensitivity.STRICT -> "Catches less certain nudity too, and genitals or buttocks in underwear or swimwear. " +
-                        "Also looks closer at each part of the screen to catch small thumbnails, which uses more battery. Expect occasional false alarms."
+                        "Also looks closer at each part of the screen to catch small thumbnails, and checks for explicit drawings like hentai. Uses more battery. Expect occasional false alarms."
                 }
             )
             ToggleRow(

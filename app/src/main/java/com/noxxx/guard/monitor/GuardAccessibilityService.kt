@@ -366,13 +366,15 @@ class GuardAccessibilityService : AccessibilityService() {
         val imageData = top?.toLog().orEmpty() + mapOf(
             "sensitivity" to s.name, "rule" to (top?.ruleText(s) ?: ""),
             "flaggedScansInARow" to "$flaggedFrames", "scansNeeded" to "$needed", "closerLook" to "${r.tiled}",
+            "drawnExplicit" to "%.2f".format(r.drawn),
         )
         when {
             wantImage && flaggedFrames >= needed && top != null -> {
                 val hit = top.trigger(s)
+                val what = if (hit == null && r.drawnFlagged) "Drawn explicit image" else hit?.part?.name ?: "Explicit"
+                val score = hit?.score ?: if (r.drawnFlagged) r.drawn else top.explicit
                 block(BlockKind.IMAGE, label(pkg), pkg,
-                    "%s %.2f (%s), %d scans in a row".format(hit?.part?.name ?: "Explicit", hit?.score ?: top.explicit,
-                        s.name.lowercase(), flaggedFrames), imageData)
+                    "%s %.2f (%s), %d scans in a row".format(what, score, s.name.lowercase(), flaggedFrames), imageData)
                 saveDetection("BLOCK", pkg, s, top, r)
             }
             wantPrivate && blankFrames >= blanksNeeded -> block(BlockKind.PRIVATE_BROWSING, label(pkg), pkg,
