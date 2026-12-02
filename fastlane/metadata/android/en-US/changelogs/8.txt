@@ -1,0 +1,7 @@
+- NoXXX can be updated through the phone's installer again.
+- Lists of apps with a switch each (like HyperOS Autostart) stay open; only NoXXX's row is locked.
+- Websites are blocked again in Firefox 150 and newer.
+- Firefox's DNS over HTTPS setting is locked in every language.
+- Strict looks even closer at small thumbnails.
+- Full unlock explains when lockdown is keeping it closed.
+- Locked switches that are on now look on.
