@@ -1,0 +1,1 @@
+- Fewer false image blocks on shirtless men. When a man is on screen and no woman's face is, a breast, buttocks or genital hit needs a much higher score to block.
