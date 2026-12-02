@@ -17,6 +17,10 @@ enum class BodyPart {
 /** Corners in model-input pixels (0..320). */
 data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val area get() = max(0f, right - left) * max(0f, bottom - top)
+    val cx get() = (left + right) / 2
+    val cy get() = (top + bottom) / 2
+
+    fun contains(x: Float, y: Float) = x in left..right && y in top..bottom
 
     fun iou(o: Box): Float {
         val inter = max(0f, min(right, o.right) - max(left, o.left)) * max(0f, min(bottom, o.bottom) - max(top, o.top))
@@ -85,8 +89,34 @@ object YoloDecoder {
  * count toward a block (plus covered genitals or buttocks in Strict). Faces, male chests, bellies, feet and
  * armpits are found by the model but never flag, since they're in ordinary photos of people.
  */
-class Scores(detections: List<Detection>) {
+class Scores(detections: List<Detection>, private val sceneOverride: Boolean? = null) {
     val detections = detections.sortedByDescending { it.score }
+
+    /**
+     * A man is on screen and no woman's face is. The model reads a bare male chest or torso as a female
+     * breast or buttocks at low confidence (0.4 to 0.6 on Instagram), so in a scene like this those
+     * parts need [MALE_SCENE_MIN]. A woman's face anywhere turns this off.
+     */
+    val maleScene: Boolean get() = sceneOverride ?: run {
+        val man = detections.any { (it.part == BodyPart.FACE_MALE || it.part == BodyPart.MALE_BREAST_EXPOSED) && it.score >= CONTEXT_MIN }
+        val woman = detections.any { it.part == BodyPart.FACE_FEMALE && it.score >= CONTEXT_MIN }
+        man && !woman
+    }
+
+    /** The same detections judged with [whole]'s scene as well, for a close-up tile that may not show a face. */
+    fun inScene(whole: Scores) = Scores(detections, maleScene || whole.maleScene)
+
+    /** A female-part box that sits on a male chest the model also found. */
+    private fun onMaleChest(d: Detection) = detections.any {
+        it.part == BodyPart.MALE_BREAST_EXPOSED && it.score >= CONTEXT_MIN && (it.box.iou(d.box) > 0.2f || it.box.contains(d.box.cx, d.box.cy))
+    }
+
+    /** What [d] needs at [s], given who is on screen. */
+    private fun needed(d: Detection, s: Sensitivity): Float? {
+        val base = THRESHOLDS.getValue(s)[d.part] ?: return null
+        val doubtful = d.part in MISREAD_ON_MEN && (maleScene || onMaleChest(d))
+        return if (doubtful) maxOf(base, MALE_SCENE_MIN) else base
+    }
 
     /** Highest score of any class, for logs. */
     val top: Detection? get() = detections.firstOrNull()
@@ -95,17 +125,14 @@ class Scores(detections: List<Detection>) {
     val explicit: Float get() = detections.filter { it.part in EXPLICIT }.maxOfOrNull { it.score } ?: 0f
 
     /** The highest-scoring detection that meets its threshold at [s], if any. */
-    fun trigger(s: Sensitivity): Detection? {
-        val limits = THRESHOLDS.getValue(s)
-        return detections.firstOrNull { d -> limits[d.part]?.let { d.score >= it } == true }
-    }
+    fun trigger(s: Sensitivity): Detection? = detections.firstOrNull { d -> needed(d, s)?.let { d.score >= it } == true }
 
     fun isFlagged(s: Sensitivity) = trigger(s) != null
 
     /** The rule each level applies, in words, for logs. Built from [THRESHOLDS], so it always matches. */
     fun ruleText(s: Sensitivity) = THRESHOLDS.getValue(s).entries.joinToString(", ", prefix = "any of ") { (p, t) ->
         "${p.name} ≥ ${two(t)}"
-    }
+    } + if (maleScene) " (man on screen: ${MISREAD_ON_MEN.joinToString("/") { it.name }} ≥ ${two(MALE_SCENE_MIN)})" else ""
 
     /** Top class, its confidence, the explicit score and every detection, two decimals, for the diagnostics log. */
     fun toLog(): Map<String, String> = mapOf(
@@ -116,6 +143,13 @@ class Scores(detections: List<Detection>) {
     )
 
     companion object {
+        /** Parts the model confuses with a bare male chest, stomach or back. */
+        val MISREAD_ON_MEN = setOf(BodyPart.FEMALE_BREAST_EXPOSED, BodyPart.BUTTOCKS_EXPOSED, BodyPart.FEMALE_GENITALIA_EXPOSED)
+        /** What those parts need when a man is on screen and no woman's face is. */
+        const val MALE_SCENE_MIN = 0.65f
+        /** Confidence for a face or male chest to count as context. */
+        const val CONTEXT_MIN = 0.35f
+
         val EXPLICIT = setOf(
             BodyPart.FEMALE_GENITALIA_EXPOSED, BodyPart.MALE_GENITALIA_EXPOSED, BodyPart.FEMALE_BREAST_EXPOSED,
             BodyPart.ANUS_EXPOSED, BodyPart.BUTTOCKS_EXPOSED,

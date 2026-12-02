@@ -169,4 +169,49 @@ class DetectionsTest {
         assertEquals("FACE_MALE 0.81, FEET_EXPOSED 0.30", log["detections"])
         assertEquals("none", s().toLog()["topClass"])
     }
+
+    // --- A man on screen ---
+
+    private val chest = Box(100f, 100f, 200f, 180f)
+    private val elsewhere = Box(250f, 20f, 300f, 60f)
+
+    @Test fun shirtlessManDoesNotTripStrict() {
+        // Real Instagram blocks at Strict: a bare male torso read as a breast or buttocks at 0.43-0.56.
+        val post = s(d(BodyPart.FACE_MALE, 0.80f, elsewhere), d(BodyPart.MALE_BREAST_EXPOSED, 0.55f, chest),
+            d(BodyPart.FEMALE_BREAST_EXPOSED, 0.43f, chest), d(BodyPart.BUTTOCKS_EXPOSED, 0.56f, Box(110f, 150f, 190f, 220f)))
+        assertTrue(post.maleScene)
+        assertFalse(post.isFlagged(Sensitivity.STRICT))
+        assertFalse(post.isFlagged(Sensitivity.BALANCED))
+    }
+
+    @Test fun aClearHitStillBlocksWithAManOnScreen() {
+        val post = s(d(BodyPart.FACE_MALE, 0.80f, elsewhere), d(BodyPart.FEMALE_BREAST_EXPOSED, 0.72f, chest))
+        assertTrue(post.isFlagged(Sensitivity.STRICT))
+        assertTrue("male genitals are never discounted",
+            s(d(BodyPart.FACE_MALE, 0.8f, elsewhere), d(BodyPart.MALE_GENITALIA_EXPOSED, 0.70f, chest)).isFlagged(Sensitivity.STRICT))
+    }
+
+    @Test fun aWomansFaceTurnsTheMaleSceneOff() {
+        val post = s(d(BodyPart.FACE_MALE, 0.80f, elsewhere), d(BodyPart.FACE_FEMALE, 0.70f, Box(0f, 0f, 40f, 40f)),
+            d(BodyPart.FEMALE_BREAST_EXPOSED, 0.45f, Box(10f, 200f, 60f, 260f)))
+        assertFalse(post.maleScene)
+        assertTrue(post.isFlagged(Sensitivity.STRICT))
+    }
+
+    @Test fun aBreastBoxOnAMaleChestIsDoubtedEvenWithAWoman() {
+        val post = s(d(BodyPart.FACE_FEMALE, 0.70f, elsewhere), d(BodyPart.MALE_BREAST_EXPOSED, 0.60f, chest),
+            d(BodyPart.FEMALE_BREAST_EXPOSED, 0.48f, Box(120f, 110f, 170f, 160f)))
+        assertFalse(post.isFlagged(Sensitivity.STRICT))
+    }
+
+    @Test fun aCloseUpTileKeepsTheWholeScreensScene() {
+        val whole = s(d(BodyPart.FACE_MALE, 0.85f, elsewhere))
+        val tile = s(d(BodyPart.FEMALE_BREAST_EXPOSED, 0.50f, chest))
+        assertTrue("on its own the tile would block", tile.isFlagged(Sensitivity.STRICT))
+        assertFalse(tile.inScene(whole).isFlagged(Sensitivity.STRICT))
+    }
+
+    @Test fun noOneOnScreenKeepsNormalThresholds() {
+        assertTrue(s(d(BodyPart.FEMALE_BREAST_EXPOSED, 0.45f, chest)).isFlagged(Sensitivity.STRICT))
+    }
 }
