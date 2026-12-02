@@ -109,7 +109,11 @@ private fun FullUnlockCard(actions: PolicyActions) {
         "Required to deactivate device admin or accessibility. Has a 1-week wait.",
         icon = Icons.Filled.LockOpen,
     ) {
-        if (u == null) {
+        if (u == null && state.lockdownRemainingMs > 0) {
+            StatusLine(false, "Not available during lockdown")
+            Hint("Lockdown has ${formatDuration(state.lockdownRemainingMs)} left. A full unlock can be requested once it ends, " +
+                "or your accountability partner can end lockdown with their password.")
+        } else if (u == null) {
             StatusLine(false, "No full unlock requested")
             Button(onClick = {
                 if (store.requestFullUnlock()) actions.message("Full unlock requested. Ready in 1 week.")

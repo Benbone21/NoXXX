@@ -100,7 +100,7 @@ object TamperGuard {
             if (scan.offer(facts(node))) return scan.reason
             for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
         }
-        return null
+        return scan.finish()
     }
 
     /** True if the device-admin grace is active and this is its activation screen. */

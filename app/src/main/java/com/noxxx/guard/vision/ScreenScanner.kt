@@ -146,7 +146,7 @@ class ScreenScanner(private val service: AccessibilityService) {
                 val whole = model.detect(pixels)
                 // Strict only: if the whole screen looks clean, look again at closer range.
                 val closer = if (sensitivity == Sensitivity.STRICT && !whole.isFlagged(sensitivity)) {
-                    closerLook(software, model, sensitivity)
+                    closerLook(software, model, sensitivity) ?: smallLook(software, model, sensitivity)
                 } else null
                 val s = closer?.first ?: whole
                 val seen = closer?.second ?: pixels
@@ -197,6 +197,48 @@ class ScreenScanner(private val service: AccessibilityService) {
             }
         }
         return best
+    }
+
+    /** Next small tile to check, and the one that last flagged, to confirm on the next scan. */
+    private var smallNext = 0
+    private var smallFocus: Tiles.Tile? = null
+
+    /**
+     * Checks a few half-width tiles per scan, taking turns down the screen, so small thumbnails are
+     * looked at about four times closer than on the whole screen. A tile that flags is checked first on
+     * the next scan, so the two hits in a row needed to block come from the same picture.
+     */
+    private fun smallLook(screen: Bitmap, model: NudeDetector, sensitivity: Sensitivity): Pair<Scores, IntArray>? {
+        val tiles = Tiles.small(screen.width, screen.height)
+        if (tiles.isEmpty()) return null
+        smallFocus?.takeIf { it in tiles }?.let { t ->
+            detectTile(screen, t, model)?.takeIf { it.first.isFlagged(sensitivity) }?.let { return it }
+        }
+        smallFocus = null
+        repeat(Tiles.SMALL_PER_SCAN) {
+            val t = tiles[smallNext % tiles.size]
+            smallNext = (smallNext + 1) % tiles.size
+            val hit = detectTile(screen, t, model)?.takeIf { it.first.isFlagged(sensitivity) }
+            if (hit != null) {
+                smallFocus = t
+                return hit
+            }
+        }
+        return null
+    }
+
+    private fun detectTile(screen: Bitmap, t: Tiles.Tile, model: NudeDetector): Pair<Scores, IntArray>? {
+        val side = model.side
+        val crop = Bitmap.createBitmap(screen, t.x, t.y, t.size, t.size)
+        val small = shrink(crop, side, side)
+        try {
+            val pixels = IntArray(side * side)
+            small.getPixels(pixels, 0, side, 0, 0, side, side)
+            return model.detect(pixels) to pixels
+        } finally {
+            if (small !== crop) small.recycle()
+            if (crop !== screen) crop.recycle()
+        }
     }
 
     /**

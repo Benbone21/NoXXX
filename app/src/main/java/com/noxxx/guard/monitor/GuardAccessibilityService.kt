@@ -125,7 +125,7 @@ class GuardAccessibilityService : AccessibilityService() {
             scanSoon(SCAN_AFTER_CHANGE_MS)
         }
         if (pkg in TamperGuard.GUARDED_PACKAGES) runCatching { onGuardedEvent(event, pkg) }
-        if (pkg in TamperGuard.GUARDED_PACKAGES || rowLocks.isShowing) refreshRowLocks()
+        if (pkg in TamperGuard.GUARDED_PACKAGES || pkg in BrowserBypass.FIREFOX_PACKAGES || rowLocks.isShowing) refreshRowLocks()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !isIgnored(pkg)) runCatching { checkSearchField(event, pkg) }
         scheduleWindowCheck()
     }
@@ -227,8 +227,39 @@ class GuardAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+            val semantic = browsers.semanticAddressBarIds(pkg)
+            if (barsSeen == 0 && semantic.isNotEmpty()) {
+                for (node in findBySemanticId(root, semantic)) {
+                    barsSeen++
+                    val raw = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString() ?: continue
+                    // The bar can hold a search term (check it whole) or an address followed by words.
+                    val text = BrowserRegistry.urlFromSemanticText(raw) ?: continue
+                    val verdict = UrlChecker.check(raw, p, app.blocklist, keywords) ?: UrlChecker.check(text, p, app.blocklist, keywords)
+                    when (val v = verdict) {
+                        is Verdict.Domain -> return block(BlockKind.WEBSITE, v.host, pkg,
+                            (if (v.custom) "On your blocked sites" else "On the built-in adult-site list") + " (matched ${v.matched})",
+                            mapOf("host" to v.host, "matched" to v.matched, "list" to if (v.custom) "custom" else "built-in", "field" to "compose"))
+                        is Verdict.Keyword -> return block(BlockKind.SEARCH, label(pkg), pkg, "Blocked word in the address bar (${wordSource(v.term, p)})",
+                            mapOf("term" to v.term, "list" to wordSource(v.term, p), "field" to "compose", "text" to text.take(200)))
+                        null -> Unit
+                    }
+                }
+            }
             if (barsSeen == 0) noteMissingAddressBar(pkg, root)
         }
+    }
+
+    /** Nodes whose bare resource name (a Compose test tag) is in [ids], breadth first. */
+    private fun findBySemanticId(root: AccessibilityNodeInfo, ids: Set<String>): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < SEMANTIC_SEARCH_NODES) {
+            val n = queue.removeFirst()
+            if (n.viewIdResourceName in ids) out += n
+            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
+        }
+        return out
     }
 
     private fun isDohPage(root: AccessibilityNodeInfo): Boolean {
@@ -253,7 +284,7 @@ class GuardAccessibilityService : AccessibilityService() {
         var visited = 0
         while (queue.isNotEmpty() && visited++ < 400 && editableIds.size < 8) {
             val n = queue.removeFirst()
-            if (n.isEditable) n.viewIdResourceName?.let(editableIds::add)
+            if (n.isEditable || n.viewIdResourceName?.contains("ADDRESS", ignoreCase = true) == true) n.viewIdResourceName?.let(editableIds::add)
             for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
         }
         app.diagnostics.write(DiagEntry(System.currentTimeMillis(), "URL_BAR_MISSING", BlockKind.WEBSITE.name, pkg, label(pkg),
@@ -514,10 +545,16 @@ class GuardAccessibilityService : AccessibilityService() {
     private fun updateRowLocks() {
         // A setup pass means NoXXX itself sent you to a system screen; its rows must stay tappable.
         if (!tamperLocked() || TamperGuard.activeGrace() != null || shield.isShowing || overlay.isShowing) return rowLocks.clear()
-        val root = frontRoot()
-        if (root == null || root.packageName?.toString() !in TamperGuard.GUARDED_PACKAGES) return rowLocks.clear()
-        val size = resources.displayMetrics
-        val rects = RowLocks.find(root, appLabel, size.widthPixels, screenHeight())
+        val root = frontRoot() ?: return rowLocks.clear()
+        val pkg = root.packageName?.toString()
+        val width = resources.displayMetrics.widthPixels
+        val rects = when {
+            pkg in TamperGuard.GUARDED_PACKAGES -> RowLocks.find(root, appLabel, width, screenHeight())
+            // Firefox's DNS over HTTPS row: that page can route around the family filter.
+            pkg in BrowserBypass.FIREFOX_PACKAGES && policy.requirePrivateDns ->
+                RowLocks.find(root, "HTTPS", width, screenHeight(), requireTappable = true, accept = BrowserBypass::isDohRow)
+            else -> return rowLocks.clear()
+        }
         rowLocks.show(rects)
         // The list moves under a fixed cover while it scrolls, so look again shortly after.
         if (rects.isNotEmpty()) {
@@ -717,6 +754,8 @@ class GuardAccessibilityService : AccessibilityService() {
         private const val SHIELD_POLL_MS = 120L
         private const val ROW_LOCK_FOLLOW_MS = 150L
         private const val MISSING_BAR_SPACING_MS = 3_600_000L
+        /** The toolbar sits near the top of the tree, so a short walk is enough and cheap. */
+        private const val SEMANTIC_SEARCH_NODES = 300
         /** Roughly one Back animation, so a second Back isn't sent before the first has landed. */
         private const val SHIELD_ACTION_SPACING_MS = 450L
         private const val PREARM_MS = 900L

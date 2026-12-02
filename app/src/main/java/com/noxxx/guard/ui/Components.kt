@@ -113,7 +113,7 @@ fun ToggleRow(
         }
         Spacer(Modifier.width(16.dp))
         if (lockedOn && enabled) LockedGlyph()
-        Switch(checked = checked, onCheckedChange = null, enabled = canChange)
+        Switch(checked = checked, onCheckedChange = null, enabled = canChange || (lockedOn && enabled))
     }
 }
 

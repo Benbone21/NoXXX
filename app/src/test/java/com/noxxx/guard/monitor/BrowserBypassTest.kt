@@ -18,3 +18,24 @@ class BrowserBypassTest {
         assertFalse(BrowserBypass.isDohPage(emptyList()))
     }
 }
+
+class SemanticUrlTest {
+    @Test fun addressIsTakenFromTheStartOfTheBar() {
+        org.junit.Assert.assertEquals("fr.scribd.com", BrowserRegistry.urlFromSemanticText("fr.scribd.com"))
+        org.junit.Assert.assertEquals("example.com", BrowserRegistry.urlFromSemanticText(" example.com. Secure connection"))
+        org.junit.Assert.assertNull(BrowserRegistry.urlFromSemanticText("   "))
+    }
+}
+
+class DohRowTest {
+    @Test fun dohRowIsFoundInAnyLanguage() {
+        listOf("DNS over HTTPS", "DNS via HTTPS", "DNS über HTTPS", "DNS sobre HTTPS").forEach {
+            org.junit.Assert.assertTrue(it, BrowserBypass.isDohRow(it))
+        }
+    }
+
+    @Test fun otherRowsAreLeftAlone() {
+        org.junit.Assert.assertFalse(BrowserBypass.isDohRow("HTTPS-Only Mode"))
+        org.junit.Assert.assertFalse(BrowserBypass.isDohRow("Private DNS"))
+    }
+}

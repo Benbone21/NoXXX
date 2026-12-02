@@ -33,4 +33,14 @@ class TilesTest {
             assertTrue(tiles.all { it.x >= 0 && it.y >= 0 && it.x + it.size <= w && it.y + it.size <= h })
         }
     }
+
+    @Test fun smallTilesAreHalfWidthInTwoColumnsAndStayOnScreen() {
+        val tiles = Tiles.small(1080, 2400)
+        assertTrue(tiles.all { it.size == 540 })
+        assertEquals(setOf(0, 540), tiles.map { it.x }.toSet())
+        assertEquals(0, tiles.first().y)
+        assertEquals(2400, tiles.last().y + 540)
+        assertTrue(tiles.all { it.x + it.size <= 1080 && it.y + it.size <= 2400 })
+        assertTrue(tiles.size <= 12)
+    }
 }

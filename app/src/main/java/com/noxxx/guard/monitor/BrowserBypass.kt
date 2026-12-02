@@ -14,6 +14,12 @@ object BrowserBypass {
     const val DOH_TITLE = "DNS over HTTPS"
     val DOH_OPTIONS = listOf("Increased Protection", "Max Protection")
 
+    /**
+     * The settings row that opens the DNS over HTTPS page, in any language: "DNS" and "HTTPS" are
+     * left untranslated ("DNS via HTTPS", "DNS über HTTPS"). Covered so the page can't be opened.
+     */
+    fun isDohRow(text: String) = "DNS" in text && "HTTPS" in text
+
     /** True for the page where DNS over HTTPS is chosen, not the settings row that leads to it. */
     fun isDohPage(texts: List<String>): Boolean {
         val lower = texts.map { it.lowercase() }

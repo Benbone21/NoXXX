@@ -75,16 +75,21 @@ class RowLocks(private val service: AccessibilityService) {
         private const val MAX_CLIMB = 5
 
         /**
-         * The rows naming [appLabel] on this screen, widened to the full screen width so a switch at
+         * The rows whose text contains [query] (and passes [accept]) on this screen, widened to the full screen width so a switch at
          * the end of the row is covered too. A row is the nearest tappable ancestor of the text;
          * anything taller than a quarter of the screen is a page, not a row, and is left alone.
          */
-        fun find(root: AccessibilityNodeInfo, appLabel: String, screenWidth: Int, screenHeight: Int): List<Rect> {
+        fun find(
+            root: AccessibilityNodeInfo, query: String, screenWidth: Int, screenHeight: Int,
+            requireTappable: Boolean = false, accept: (String) -> Boolean = { true },
+        ): List<Rect> {
             val maxRow = screenHeight / 4
             val out = ArrayList<Rect>()
-            val nodes = runCatching { root.findAccessibilityNodeInfosByText(appLabel) }.getOrNull().orEmpty()
+            val nodes = runCatching { root.findAccessibilityNodeInfosByText(query) }.getOrNull().orEmpty()
             for (node in nodes) {
                 if (!node.isVisibleToUser) continue
+                val shown = node.text?.toString() ?: node.contentDescription?.toString() ?: continue
+                if (!accept(shown)) continue
                 val own = Rect().also(node::getBoundsInScreen)
                 var best = own
                 var parent = node.parent
@@ -97,6 +102,8 @@ class RowLocks(private val service: AccessibilityService) {
                     tappable = parent.isClickable || parent.isCheckable
                     parent = parent.parent
                 }
+                // Text that isn't part of anything tappable (a line in a web page) is left alone.
+                if (requireTappable && !tappable) continue
                 val row = RowGeometry.widen(best.top, best.bottom, screenWidth, screenHeight) ?: continue
                 val rect = Rect(row.left, row.top, row.right, row.bottom)
                 if (out.none { Rect.intersects(it, rect) }) out += rect

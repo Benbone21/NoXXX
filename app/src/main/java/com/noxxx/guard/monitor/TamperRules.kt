@@ -14,10 +14,13 @@ data class NodeFacts(
  * Just showing the app's name (a row in the Accessibility list, an app list, a battery list) is
  * fine. A screen is blocked only when it is *about* NoXXX and can disable it:
  *  1. its title names the app (NoXXX's own Accessibility page, "Stop NoXXX?" dialogs),
- *  2. a toggle is labelled with the app's name ("Use NoXXX"),
+ *  2. a toggle is labelled with the app's name ("Use NoXXX") on a page with only a few toggles. On a
+ *     list of apps with a switch each (HyperOS Autostart, Lock apps) only NoXXX's row is covered, by
+ *     RowLocks, so the rest of the list stays usable,
  *  3. the name appears together with an exact action button that stops, clears or removes an app
  *     (App info, its Storage page, device-admin deactivation),
- *  4. it is the package installer showing the name (the uninstall prompt),
+ *  4. it is the package installer asking to uninstall it (installing an update stays allowed: Android
+ *     only accepts one signed with the same key),
  *  5. an editable field holds the Private DNS hostname (the Private DNS dialog).
  */
 object TamperRules {
@@ -49,8 +52,14 @@ object TamperRules {
     fun reason(nodes: List<NodeFacts>, windowTitle: String?, appLabel: String, dnsHost: String?, pkg: String): Reason? {
         val scan = Scan(windowTitle, appLabel, dnsHost, pkg)
         if (!scan.sensitive) nodes.any(scan::offer)
-        return scan.reason
+        return scan.finish()
     }
+
+    /** A page with at least this many toggles is a list of apps, not a page about one app. */
+    const val LIST_MIN_TOGGLES = 4
+
+    /** Words (lowercase) on an uninstall prompt, in the languages NoXXX has users in. */
+    val UNINSTALL_WORDS = listOf("uninstall", "désinstaller", "desinstalar", "deinstallieren", "disinstallare", "удалить")
 
     /**
      * Whether a screen opened from NoXXX's own setup buttons is the one that grace allows. Matched by
@@ -117,6 +126,9 @@ object TamperRules {
         private val host = dnsHost?.lowercase()
         private var labelSeen = false
         private var dangerousAction = false
+        private var uninstallWording = false
+        private var labelToggle = false
+        private var toggles = 0
 
         var reason: Reason? = Reason.TITLE.takeIf { windowTitle?.lowercase()?.contains(label) == true }
             private set
@@ -126,17 +138,28 @@ object TamperRules {
             if (sensitive) return true
             val text = n.text?.lowercase()
             val desc = n.description?.lowercase()
+            if (n.checkable) toggles++
             if (text?.contains(label) == true || desc?.contains(label) == true) {
                 labelSeen = true
-                if (n.checkable) reason = Reason.TOGGLE
+                if (n.checkable) labelToggle = true
             }
+            if (UNINSTALL_WORDS.any { w -> text?.contains(w) == true || desc?.contains(w) == true }) uninstallWording = true
             if (reason == null && host != null && n.editable && text?.contains(host) == true) reason = Reason.DNS_FIELD
             if (text?.trim() in DANGEROUS_ACTIONS || desc?.trim() in DANGEROUS_ACTIONS) dangerousAction = true
             if (reason == null && labelSeen) {
-                if (pkg in INSTALLER_PACKAGES) reason = Reason.INSTALLER
+                if (pkg in INSTALLER_PACKAGES) { if (uninstallWording) reason = Reason.INSTALLER }
                 else if (dangerousAction) reason = Reason.ACTION_BUTTON
             }
             return sensitive
+        }
+
+        /**
+         * The verdict once every node has been offered. The toggle rule waits for the end because it
+         * needs to know how many toggles the page has.
+         */
+        fun finish(): Reason? {
+            if (reason == null && labelToggle && toggles < LIST_MIN_TOGGLES) reason = Reason.TOGGLE
+            return reason
         }
     }
 }

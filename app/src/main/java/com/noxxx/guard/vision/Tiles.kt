@@ -27,6 +27,24 @@ object Tiles {
         }
     }
 
+    /**
+     * Half-width squares in two columns down the screen, row by row, for the smallest thumbnails. Too
+     * many to check every scan, so the scanner takes [SMALL_PER_SCAN] of them at a time.
+     */
+    fun small(w: Int, h: Int): List<Tile> {
+        val size = min(w, h) / 2
+        val long = maxOf(w, h)
+        if (size <= 0) return emptyList()
+        val rows = ceil(long.toFloat() / size).toInt().coerceIn(2, MAX_SMALL_ROWS)
+        val step = (long - size).toFloat() / (rows - 1)
+        return (0 until rows).flatMap { r ->
+            val along = (r * step).toInt().coerceAtMost(long - size)
+            (0 until 2).map { c -> if (h >= w) Tile(c * size, along, size) else Tile(along, c * size, size) }
+        }
+    }
+
+    const val SMALL_PER_SCAN = 2
+    private const val MAX_SMALL_ROWS = 6
     private const val MIN_ASPECT = 1.3f
     private const val MAX_TILES = 4
 }

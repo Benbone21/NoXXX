@@ -161,4 +161,27 @@ class TamperRulesTest {
         val page = listOf(t("Network & internet"), t("Private DNS"), t("family-filter-dns.cleanbrowsing.org"))
         assertFalse(sensitive(page, host = "family-filter-dns.cleanbrowsing.org"))
     }
+
+    private fun toggle(s: String) = NodeFacts(text = s, description = null, checkable = true)
+
+    @Test fun appListWithASwitchPerAppIsLeftToTheRowCover() {
+        // HyperOS Background autostart / Lock apps: every app has its own switch.
+        val list = listOf(t("Background autostart"), toggle("Chrome"), toggle("NoXXX"), toggle("Signal"), toggle("Spotify"), toggle("WhatsApp"))
+        assertNull(TamperRules.reason(list, "Background autostart", "NoXXX", null, "com.miui.securitycenter"))
+    }
+
+    @Test fun aPageAboutNoXXXWithAFewSwitchesIsStillBlocked() {
+        val page = listOf(t("Accessibility"), toggle("Use NoXXX"), toggle("NoXXX shortcut"))
+        assertEquals(TamperRules.Reason.TOGGLE, TamperRules.reason(page, "Settings", "NoXXX", null, settings))
+    }
+
+    @Test fun installingAnUpdateIsAllowedButUninstallingIsNot() {
+        val installer = "com.miui.packageinstaller"
+        assertNull(TamperRules.reason(listOf(t("NoXXX"), t("Do you want to update this app?"), t("Update")), null, "NoXXX", null, installer))
+        assertNull(TamperRules.reason(listOf(t("NoXXX"), t("Install"), t("Cancel")), null, "NoXXX", null, installer))
+        assertEquals(TamperRules.Reason.INSTALLER,
+            TamperRules.reason(listOf(t("NoXXX"), t("Do you want to uninstall this app?"), t("OK")), null, "NoXXX", null, installer))
+        assertEquals("French HyperOS", TamperRules.Reason.INSTALLER,
+            TamperRules.reason(listOf(t("NoXXX"), t("Voulez-vous désinstaller cette application ?")), null, "NoXXX", null, installer))
+    }
 }

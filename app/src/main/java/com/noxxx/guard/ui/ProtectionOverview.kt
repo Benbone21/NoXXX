@@ -107,7 +107,7 @@ private fun SwitchRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (lockedOn && enabled) LockedGlyph()
-            Switch(checked = checked && enabled, onCheckedChange = null, enabled = canChange)
+            Switch(checked = checked && enabled, onCheckedChange = null, enabled = canChange || (lockedOn && enabled))
         }
     }
 }
